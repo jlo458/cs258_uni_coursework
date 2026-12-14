@@ -110,11 +110,63 @@ public class GigSystem {
         try {
             conn.setAutoCommit(false);
 
-            // The gig starts at its earliest performance (the spec says to ignore gigStart)
-            LocalDateTime start = actDetails[0].getOnTime();
-            for (ActPerformanceDetails d : actDetails) {
-                if (d.getOnTime().isBefore(start)) start = d.getOnTime();
+            // Convert the performance times to a SQL array so the earliest can be found with MIN in SQL
+            Timestamp[] times = new Timestamp[actDetails.length];
+            for (int i = 0; i < actDetails.length; i++) {
+                times[i] = Timestamp.valueOf(actDetails[i].getOnTime());
             }
+
+            // The gig start is the earliest performance. The venue is looked up by name,
+            // so an unknown venue inserts no row and triggers the exception below.
+            int gigId;
+            String gigSql = "INSERT INTO gig (venueid, gigtitle, gigdatetime, gigstatus) " +
+                            "SELECT venueid, ?, (SELECT MIN(t) FROM unnest(?::timestamp[]) AS t), 'G' " +
+                            "FROM venue WHERE venuename = ? RETURNING gigid";
+            try (PreparedStatement ps = conn.prepareStatement(gigSql)) {
+                ps.setString(1, gigTitle);
+                ps.setArray(2, conn.createArrayOf("timestamp", times));
+                ps.setString(3, venue);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) throw new SQLException("Unknown venue: " + venue);
+                    gigId = rs.getInt(1);
+                }
+            }
+
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO gig_ticket (gigid, pricetype, price) VALUES (?, 'A', ?)")) {
+                ps.setInt(1, gigId);
+                ps.setInt(2, adultTicketPrice);
+                ps.executeUpdate();
+            }
+
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO act_gig (actid, gigid, actgigfee, ontime, duration) VALUES (?,?,?,?,?)")) {
+                for (ActPerformanceDetails d : actDetails) {
+                    ps.setInt(1, d.getActID());
+                    ps.setInt(2, gigId);
+                    ps.setInt(3, d.getFee());
+                    ps.setTimestamp(4, Timestamp.valueOf(d.getOnTime()));
+                    ps.setInt(5, d.getDuration());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+
+            // The deferred business-rule triggers fire here; a violation throws
+            conn.commit();
+        } catch (Exception e) {
+            e.printStackTrace();
+            try { conn.rollback(); } catch (SQLException e2) { e2.printStackTrace(); }
+        } finally {
+            try { conn.setAutoCommit(true); } catch (SQLException e) { e.printStackTrace(); }
+        }
+    }
+
+    /* 
+    public static void task2(Connection conn, String venue, String gigTitle, LocalDateTime gigStart,
+                         int adultTicketPrice, ActPerformanceDetails[] actDetails) {
+        try {
+            conn.setAutoCommit(false);
 
             // Look the venue up by name inside the INSERT; an unknown venue inserts no row
             int gigId;
@@ -158,7 +210,7 @@ public class GigSystem {
         } finally {
             try { conn.setAutoCommit(true); } catch (SQLException e) { e.printStackTrace(); }
         }
-    }
+    } */
 
     public static void task3(Connection conn, int gigid, String name, String email, String ticketType) {
         // INSERT ... SELECT only produces a row if the gig is going ahead and offers
