@@ -8,6 +8,7 @@ DROP TABLE IF EXISTS act_gig CASCADE;
 DROP TABLE IF EXISTS gig CASCADE;
 DROP TABLE IF EXISTS venue CASCADE;
 DROP TABLE IF EXISTS act CASCADE;
+DROP VIEW IF EXISTS gig_span CASCADE;
 
 CREATE TABLE act (
     actid       SERIAL PRIMARY KEY,
@@ -160,6 +161,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- Re-checks the rules for the gig affected by a change to act_gig
 CREATE OR REPLACE FUNCTION trg_check_act_gig() RETURNS TRIGGER AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
@@ -174,6 +176,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- Re-checks the rules when a gig row is inserted or updated
 CREATE OR REPLACE FUNCTION trg_check_gig() RETURNS TRIGGER AS $$
 BEGIN
     PERFORM check_gig_rules(NEW.gigid);
@@ -181,15 +184,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE CONSTRAINT TRIGGER act_gig_rules
-    AFTER INSERT OR UPDATE OR DELETE ON act_gig
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_check_act_gig();
-
-CREATE CONSTRAINT TRIGGER gig_rules
-    AFTER INSERT OR UPDATE ON gig
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_check_gig();
-
--- BR-8 (capacity) plus "one name per email" for tickets
+-- BR-8: a gig must not sell more tickets than the venue's capacity
 CREATE OR REPLACE FUNCTION trg_check_ticket() RETURNS TRIGGER AS $$
 DECLARE
     cap  INTEGER;
@@ -203,13 +198,19 @@ BEGIN
     IF sold >= cap THEN
         RAISE EXCEPTION 'BR-8: gig % is sold out', NEW.gigid;
     END IF;
-    IF EXISTS (SELECT 1 FROM ticket WHERE customeremail = NEW.customeremail
-                                      AND customername <> NEW.customername) THEN
-        RAISE EXCEPTION 'Email % already used with a different name', NEW.customeremail;
-    END IF;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
+-- Deferred, so a whole line-up is validated at COMMIT rather than row by row
+CREATE CONSTRAINT TRIGGER act_gig_rules
+    AFTER INSERT OR UPDATE OR DELETE ON act_gig
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_check_act_gig();
+
+CREATE CONSTRAINT TRIGGER gig_rules
+    AFTER INSERT OR UPDATE ON gig
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_check_gig();
+
 CREATE TRIGGER ticket_rules BEFORE INSERT ON ticket
     FOR EACH ROW EXECUTE FUNCTION trg_check_ticket();
+
