@@ -163,9 +163,10 @@ public class GigSystem {
     }
 
     public static void task3(Connection conn, int gigid, String name, String email, String ticketType) {
-        // INSERT ... SELECT only produces a row if the gig is going ahead and offers
-        // that price type, and copies the price so the cost always matches gig_ticket.
-        // The capacity rule (BR-8) is enforced by the ticket trigger.
+        // INSERT ... SELECT only produces a row if the gig is going ahead and offers that
+        // price type, and copies the price so the cost always matches gig_ticket.
+        // The ticket trigger enforces capacity (BR-8) and rejects an email already used
+        // with a different name.
         String sql = "INSERT INTO ticket (gigid, pricetype, cost, customername, customeremail) " +
                     "SELECT gt.gigid, gt.pricetype, gt.price, ?, ? " +
                     "FROM gig_ticket gt JOIN gig g ON g.gigid = gt.gigid " +
@@ -403,39 +404,6 @@ public class GigSystem {
             return null;
         }
     }
-
-
-    // extra jic 
-    /*
-    public static void task2(Connection conn, String venue, String gigTitle, LocalDateTime gigStart, int adultTicketPrice, ActPerformanceDetails[] actDetails){
-        
-    }
-
-    public static void task3(Connection conn, int gigid, String name, String email, String ticketType){
-        
-    }
-
-    public static String[][] task4(Connection conn, int gigID, String actName){
-        return null;
-    }
-
-    public static String[][] task5(Connection conn){
-        return null;
-    }
-
-    public static String[][] task6(Connection conn){
-        return null;
-    }
-
-    public static String[][] task7(Connection conn){
-        return null;
-    }
-
-    public static String[][] task8(Connection conn){
-        return null;
-    }
-
-    */
 
     /**
      * Prompts the user for input
