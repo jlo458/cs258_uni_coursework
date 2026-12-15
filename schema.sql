@@ -139,25 +139,23 @@ BEGIN
         RAISE EXCEPTION 'BR-10: Rock/Pop gig % must finish by 23:00', p_gigid;
     END IF;
 
-    -- BR-3 and BR-6 ignore cancelled gigs
-    IF g.gigstatus = 'G' THEN
-        -- BR-6: 180 minutes between gigs at the same venue
-        IF EXISTS (SELECT 1 FROM gig_span o
-                   WHERE o.venueid = g.venueid AND o.gigid <> p_gigid AND o.gigstatus = 'G'
-                     AND first_on < o.end_time   + INTERVAL '180 minutes'
-                     AND o.start_time < last_off + INTERVAL '180 minutes') THEN
-            RAISE EXCEPTION 'BR-6: venue turnaround too short for gig %', p_gigid;
-        END IF;
+    -- BR-6: 180 minutes between gigs at the same venue
+    -- (this gig is not cancelled, as cancelled gigs returned above)
+    IF EXISTS (SELECT 1 FROM gig_span o
+               WHERE o.venueid = g.venueid AND o.gigid <> p_gigid AND o.gigstatus = 'G'
+                 AND first_on < o.end_time   + INTERVAL '180 minutes'
+                 AND o.start_time < last_off + INTERVAL '180 minutes') THEN
+        RAISE EXCEPTION 'BR-6: venue turnaround too short for gig %', p_gigid;
+    END IF;
 
-        -- BR-3: an act needs 60 minutes between performances in different gigs
-        IF EXISTS (SELECT 1 FROM act_gig p
-                   JOIN act_gig q ON q.actid = p.actid AND q.gigid <> p.gigid
-                   JOIN gig g2 ON g2.gigid = q.gigid AND g2.gigstatus = 'G'
-                   WHERE p.gigid = p_gigid
-                     AND p.ontime < q.ontime + (q.duration + 60) * INTERVAL '1 minute'
-                     AND q.ontime < p.ontime + (p.duration + 60) * INTERVAL '1 minute') THEN
-            RAISE EXCEPTION 'BR-3: act travel gap too short for gig %', p_gigid;
-        END IF;
+    -- BR-3: an act needs 60 minutes between performances in different gigs
+    IF EXISTS (SELECT 1 FROM act_gig p
+               JOIN act_gig q ON q.actid = p.actid AND q.gigid <> p.gigid
+               JOIN gig g2 ON g2.gigid = q.gigid AND g2.gigstatus = 'G'
+               WHERE p.gigid = p_gigid
+                 AND p.ontime < q.ontime + (q.duration + 60) * INTERVAL '1 minute'
+                 AND q.ontime < p.ontime + (p.duration + 60) * INTERVAL '1 minute') THEN
+        RAISE EXCEPTION 'BR-3: act travel gap too short for gig %', p_gigid;
     END IF;
 END;
 $$ LANGUAGE plpgsql;
