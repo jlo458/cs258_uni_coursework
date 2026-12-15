@@ -1,5 +1,6 @@
-/*Put your CREATE TABLE statements (and any other schema related definitions) here*/
-
+-- schema.sql: tables, constraints and business-rule triggers for the gig system.
+-- BR-1 to BR-7, BR-9 and BR-10 are enforced by check_gig_rules (deferred triggers);
+-- BR-8 and one-name-per-email by a ticket trigger.
 
 -- Drop in reverse dependency order so ./run.sh reset always starts clean
 DROP TABLE IF EXISTS ticket CASCADE;
@@ -184,7 +185,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- BR-8: a gig must not sell more tickets than the venue's capacity
+-- BR-8: a gig must not sell more tickets than the venue's capacity.
+-- Also rejects an email already used with a different name (Task 3 consistency).
 CREATE OR REPLACE FUNCTION trg_check_ticket() RETURNS TRIGGER AS $$
 DECLARE
     cap  INTEGER;
@@ -198,11 +200,16 @@ BEGIN
     IF sold >= cap THEN
         RAISE EXCEPTION 'BR-8: gig % is sold out', NEW.gigid;
     END IF;
+    IF EXISTS (SELECT 1 FROM ticket WHERE customeremail = NEW.customeremail
+                                      AND customername <> NEW.customername) THEN
+        RAISE EXCEPTION 'Email % already used with a different name', NEW.customeremail;
+    END IF;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
--- Deferred, so a whole line-up is validated at COMMIT rather than row by row
+-- Deferred: rules are checked at COMMIT once the whole line-up is in place
+-- (the function still runs once per changed row).
 CREATE CONSTRAINT TRIGGER act_gig_rules
     AFTER INSERT OR UPDATE OR DELETE ON act_gig
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_check_act_gig();
