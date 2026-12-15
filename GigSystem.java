@@ -162,56 +162,6 @@ public class GigSystem {
         }
     }
 
-    /* 
-    public static void task2(Connection conn, String venue, String gigTitle, LocalDateTime gigStart,
-                         int adultTicketPrice, ActPerformanceDetails[] actDetails) {
-        try {
-            conn.setAutoCommit(false);
-
-            // Look the venue up by name inside the INSERT; an unknown venue inserts no row
-            int gigId;
-            String gigSql = "INSERT INTO gig (venueid, gigtitle, gigdatetime, gigstatus) " +
-                            "SELECT venueid, ?, ?, 'G' FROM venue WHERE venuename = ? RETURNING gigid";
-            try (PreparedStatement ps = conn.prepareStatement(gigSql)) {
-                ps.setString(1, gigTitle);
-                ps.setTimestamp(2, Timestamp.valueOf(start));
-                ps.setString(3, venue);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) throw new SQLException("Unknown venue: " + venue);
-                    gigId = rs.getInt(1);
-                }
-            }
-
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO gig_ticket (gigid, pricetype, price) VALUES (?, 'A', ?)")) {
-                ps.setInt(1, gigId);
-                ps.setInt(2, adultTicketPrice);
-                ps.executeUpdate();
-            }
-
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO act_gig (actid, gigid, actgigfee, ontime, duration) VALUES (?,?,?,?,?)")) {
-                for (ActPerformanceDetails d : actDetails) {
-                    ps.setInt(1, d.getActID());
-                    ps.setInt(2, gigId);
-                    ps.setInt(3, d.getFee());
-                    ps.setTimestamp(4, Timestamp.valueOf(d.getOnTime()));
-                    ps.setInt(5, d.getDuration());
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            }
-
-            // The deferred business-rule triggers fire here; a violation throws
-            conn.commit();
-        } catch (Exception e) {
-            e.printStackTrace();
-            try { conn.rollback(); } catch (SQLException e2) { e2.printStackTrace(); }
-        } finally {
-            try { conn.setAutoCommit(true); } catch (SQLException e) { e.printStackTrace(); }
-        }
-    } */
-
     public static void task3(Connection conn, int gigid, String name, String email, String ticketType) {
         // INSERT ... SELECT only produces a row if the gig is going ahead and offers
         // that price type, and copies the price so the cost always matches gig_ticket.
@@ -345,8 +295,9 @@ public class GigSystem {
     }
 
     public static String[][] task5(Connection conn) {
-        // cost = venue hire + one fee per act (DISTINCT handles BR-4);
-        // revenue = what's already sold; tickets = ceil(shortfall / cheapest non-zero price)
+        // Returns (gigid, extra tickets needed). Costs = venue hire + one fee per act
+        // (DISTINCT handles BR-4); revenue = tickets sold so far; tickets needed =
+        // ceil(shortfall / cheapest non-zero price), floored at 0.
         String sql = """
             SELECT g.gigid,
                 GREATEST(0, CEIL((v.hirecost + COALESCE(f.fees, 0) - COALESCE(t.revenue, 0))::numeric
